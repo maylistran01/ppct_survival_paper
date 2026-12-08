@@ -54,10 +54,23 @@ def create_event_dataframe(df, delta_age_at_death_col="DELTA_AGE_AT_DEATH", delt
 
     return combined_df
 
-def simulate_age_at_death(df, intervals):
+def simulate_age_at_death(df, intervals, rng=None, position=None):
+    """Impute event/censoring times within visit intervals.
+    position=None      : uniform random draw within the interval (main analysis)
+    position in [0, 1] : deterministic placement (0 = earlier visit, 0.5 = midpoint, 1 = later visit)
+    rng                : np.random.Generator for reproducibility (None = global numpy state, as before)
+    """
     df = df.copy()
-    df["DELTA_AGE_MIN_AT_DEATH_SIM"] = np.nan
+    df["DELTA_AGE_AT_DEATH_SIM"] = np.nan
+    df["DELTA_LAST_KNOWN_LIVING_AGE_SIM"] = np.nan
 
+    def place(low, high):
+        if position is not None:
+            u = position
+        else:
+            u = np.random.uniform() if rng is None else rng.uniform()
+        return low + u * (high - low)
+    
     for i, row in df.iterrows():
         min_age = row["DELTA_AGE_MIN_AT_DEATH"]
         max_age = row["DELTA_AGE_MAX_AT_DEATH"]
@@ -66,10 +79,10 @@ def simulate_age_at_death(df, intervals):
             if round(min_age, 6) < 1.5:  # censored during CT
                 # find the next interval boundary
                 next_interval = next((x for x in intervals if x > min_age), None)
-                df.loc[i, "DELTA_LAST_KNOWN_LIVING_AGE_SIM"] = np.random.uniform(min_age, next_interval)
+                df.loc[i, "DELTA_LAST_KNOWN_LIVING_AGE_SIM"] = place(min_age, next_interval)
             else:  # censored after CT ended
                 df.loc[i, "DELTA_LAST_KNOWN_LIVING_AGE_SIM"] = min_age
-        else:  # known death age
-            df.loc[i, "DELTA_AGE_AT_DEATH_SIM"] = np.random.uniform(min_age, max_age)
+        else:  ## death within a known interval between two visits
+            df.loc[i, "DELTA_AGE_AT_DEATH_SIM"] = place(min_age, max_age)
 
     return df
